@@ -43,5 +43,6 @@ Untick "Start with Windows" in Settings, choose Exit, delete the folder and
 INCLUDES
 LanguageTool 6.8 (LGPL 2.1, languagetool.org) and OpenJDK 21 (GPL 2 with
 Classpath Exception, see engine\java\legal). Hebrew word lists: Hspell (AGPL 3)
-and wordfreq (CC BY-SA 4.0), see engine\hebrew\LICENSE.txt.
+and wordfreq (CC BY-SA 4.0), see engine\hebrew\LICENSE.txt. Other word lists:
+wordfreq (CC BY-SA 4.0) and SymSpell (MIT), see engine\words\LICENSE.txt.
 Source code: https://github.com/EricGluzman/grammar-fixer

@@ -42,9 +42,10 @@ public sealed class GrammarService(LanguageToolChecker offline, Func<IHebrewMode
             if (language == Language.LatinUnsure)
             {
                 // Could be either: the language with fewer mistakes is the right one.
-                var en = await offline.CheckAsync(sentence, Language.English, cancel);
-                var fr = await offline.CheckAsync(sentence, Language.French, cancel);
-                result = en.Count < fr.Count || (en.Count == fr.Count && _lastLatin == Language.English) ? en : fr;
+                var en = await offline.TryAsync(sentence, Language.English, cancel);
+                var fr = await offline.TryAsync(sentence, Language.French, cancel);
+                result = en == null || fr == null ? en ?? fr ?? []
+                    : en.Count < fr.Count || (en.Count == fr.Count && _lastLatin == Language.English) ? en : fr;
             }
             else
             {

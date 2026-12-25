@@ -47,3 +47,11 @@ getting in the way of a game.
   mistakes: doubled small words, and "אני יעשה" for "אני אעשה". Other Hebrew grammar needs the AI.
 - Unknown words with no likely fix are left unmarked, because they are usually names or slang.
 - Until the user chooses, AI is used only if a key is already saved.
+
+## Added 2026-12-25: fixes that fit the sentence (the user found the fixes inaccurate)
+- Cause 1: LanguageTool guesses a fix from the letters of one word ("righ" became "high", "tet" became "Tet").
+- Cause 2: a sentence with half its words misspelled was taken for a foreign language and got no marks.
+- Now LanguageTool only says which words do not exist. SentenceSpeller picks the fixes for the whole sentence
+  from word frequency, how likely the slip is and, in English, which words usually stand side by side.
+- In English it also marks real words that do not fit ("to tri"), and u, r, pls, plz, thx.
+- A sentence counts as foreign only if it stays unbelievable after correction.

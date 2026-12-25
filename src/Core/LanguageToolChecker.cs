@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace GrammarFixer.Core;
 
 /// Talks to the LanguageTool engine that runs on this PC (127.0.0.1).
-public sealed partial class LanguageToolChecker(Func<string?> engineUrl)
+public sealed partial class LanguageToolChecker(Func<string?> engineUrl, Func<Language, SentenceSpeller?>? speller = null)
 {
     static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -20,15 +20,20 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl)
     static readonly HashSet<string> SkipRules = ["FRENCH_WHITESPACE", "WHITESPACE_RULE"];
 
     const int MaxTrials = 8;
-    sealed record Found(Issue Issue, List<string> Options);
+    // How believable a sentence full of unknown words must be to count as badly spelled rather than foreign.
+    const double SameLanguage = -5.0;
+    sealed record Found(Issue Issue, List<string> Options, bool Spelling);
 
-    public async Task<List<Issue>> CheckAsync(string text, Language language, CancellationToken cancel)
+    public async Task<List<Issue>> CheckAsync(string text, Language language, CancellationToken cancel) => await TryAsync(text, language, cancel) ?? [];
+
+    /// Null when the text is not in this language.
+    public async Task<List<Issue>?> TryAsync(string text, Language language, CancellationToken cancel)
     {
         var found = await FindAsync(text, language, cancel);
         // When a grammar rule offers several fixes, try them and keep the one that leaves the fewest mistakes.
         int trials = 0;
         var issues = new List<Issue>();
-        foreach (var (issue, options) in found)
+        foreach (var (issue, options, _) in found.Where(f => !f.Spelling))
         {
             string? best = issue.Replacement;
             int fewest = int.MaxValue;
@@ -39,7 +44,65 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl)
             }
             issues.Add(issue with { Replacement = best });
         }
-        return issues;
+        return AddSpelling(text, language, issues, found.Where(f => f.Spelling).ToList());
+    }
+
+    /// The engine knows which words do not exist but guesses fixes from the letters alone.
+    /// The sentence speller chooses the fixes, and also finds wrong words that do exist ("to tri").
+    List<Issue>? AddSpelling(string text, Language language, List<Issue> grammar, List<Found> unknown)
+    {
+        var words = AnyWord().Matches(text);
+        if (speller?.Invoke(language) is not { } s) return words.Count >= 4 && unknown.Count * 2 >= words.Count ? null : [.. grammar.Concat(unknown.Select(u => u.Issue)).OrderBy(i => i.Start)];
+
+        var issues = new List<Issue>(grammar);
+        void Add(Issue i) { if (!issues.Any(o => o.Start < i.Start + i.Length && i.Start < o.Start + o.Length)) issues.Add(i); }
+        var protectedParts = NotProse().Matches(text);
+        var lower = new string?[words.Count];
+        var rejected = new Dictionary<int, Found>();
+        for (int i = 0; i < words.Count; i++)
+        {
+            var (start, word) = (words[i].Index, words[i].Value);
+            var hit = unknown.Find(u => u.Issue.Start <= start && start < u.Issue.Start + u.Issue.Length);
+            string plain = word.ToLowerInvariant();
+            if (hit != null && hit.Issue.Original.Contains(' ') && s.IsWord(plain)) hit = null;   // "I tink": only one of the two is wrong
+            if (hit != null && hit.Options.Find(o => o != word && !o.Contains(' ') && !o.Contains('(') && Letters(o) == Letters(hit.Issue.Original)) is { } same
+                && (!same.Equals(hit.Issue.Original, StringComparison.OrdinalIgnoreCase) || (s.Frequency(plain) >= -5 && (same.Length > 2 || same != same.ToUpperInvariant()))))
+                Add(hit.Issue with { Replacement = same });                   // dont -> don't, monday -> Monday
+            else if (hit != null && hit.Issue.Length != word.Length && !hit.Issue.Original.Contains(' ')) Add(hit.Issue);
+            else if (Joined(text, start, word.Length) || protectedParts.Any(p => p.Index <= start && start < p.Index + p.Length) || HasForeignScript(word, language)) { }
+            else if (word == plain || word == "I" || (i == 0 && word[1..] == plain[1..] && word.Length > 1))
+            {
+                lower[i] = plain;
+                if (hit != null) rejected[i] = hit;
+            }
+            // A capital inside a sentence: probably a name, so only an obvious slip is marked.
+            else if (hit != null && word[1..] == plain[1..] && s.Candidates(plain, false).Find(c => c.Cost <= 1.7 && s.Frequency(c.Word) >= -4.6).Word is { } known)
+                Add(new Issue(start, word.Length, word, LikeOriginal(known, word), hit.Issue.Message));
+        }
+
+        var (fixedWords, believable) = s.Fix(lower, rejected.ContainsKey);
+        if (words.Count >= 4 && unknown.Count * 3 >= words.Count && believable < SameLanguage) return null;
+        for (int i = 0; i < words.Count; i++)
+        {
+            if (lower[i] == null) continue;
+            string word = words[i].Value;
+            if (fixedWords[i] != lower[i])
+                Add(new Issue(words[i].Index, word.Length, word, LikeOriginal(s.Written(fixedWords[i]!), word), "Possible spelling mistake"));
+            else if (rejected.TryGetValue(i, out var hit) && s.Frequency(lower[i]!) < -6)
+                Add(new Issue(words[i].Index, word.Length, word, null, hit.Issue.Message));                   // unknown, and no believable fix
+        }
+        return [.. issues.OrderBy(i => i.Start)];
+    }
+
+    static string LikeOriginal(string fix, string original) => char.IsUpper(original[0]) ? char.ToUpperInvariant(fix[0]) + fix[1..] : fix;
+    static string Letters(string s) => string.Concat(s.Where(char.IsLetter)).ToLowerInvariant();
+
+    /// Part of something longer, such as don't, R&D, a/b or e.g.; not a word of its own.
+    static bool Joined(string text, int start, int length)
+    {
+        bool Glue(int at, int beyond) => at >= 0 && at < text.Length && (char.IsDigit(text[at]) ||
+            ("'’&/-.+".Contains(text[at]) && beyond >= 0 && beyond < text.Length && char.IsLetterOrDigit(text[beyond]) && !(text[at] == '-' && length > 2)));
+        return Glue(start - 1, start - 2) || Glue(start + length, start + length + 1);
     }
 
     async Task<List<Found>> FindAsync(string text, Language language, CancellationToken cancel)
@@ -53,7 +116,6 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl)
 
         var protectedParts = NotProse().Matches(text);
         var issues = new List<Found>();
-        int misspelled = 0;
         foreach (var m in json.RootElement.GetProperty("matches").EnumerateArray())
         {
             var rule = m.GetProperty("rule");
@@ -69,16 +131,13 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl)
             if (issues.Any(i => i.Issue.Start < start + length && start < i.Issue.Start + i.Issue.Length)) continue;
 
             bool spelling = type == "misspelling" && (id.StartsWith("MORFOLOGIK") || id.StartsWith("HUNSPELL") || id.StartsWith("FR_SPELLING"));
-            if (spelling) misspelled++;
             var options = m.GetProperty("replacements").EnumerateArray().Select(r => r.GetProperty("value").GetString() ?? "")
                 .Where(r => r != original).Take(8).ToList();
             // The speller ranks its own guesses well; for grammar rules the smallest change is the safest.
-            options = spelling ? options.Take(1).ToList() : options.OrderBy(o => Distance(original, o)).Take(4).ToList();
-            issues.Add(new Found(new Issue(start, length, original, options.FirstOrDefault(), m.GetProperty("message").GetString() ?? ""), options));
+            if (!spelling) options = options.OrderBy(o => Distance(original, o)).Take(4).ToList();
+            issues.Add(new Found(new Issue(start, length, original, options.FirstOrDefault(), m.GetProperty("message").GetString() ?? ""), options, spelling));
         }
-        // Most words unknown: this is some other language, not a badly written one.
-        int words = AnyWord().Count(text);
-        return words >= 4 && misspelled * 2 >= words ? [] : issues;
+        return issues;
     }
 
     static bool HasForeignScript(string s, Language l) => s.Any(c =>

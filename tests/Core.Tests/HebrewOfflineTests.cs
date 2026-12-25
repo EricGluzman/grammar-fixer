@@ -4,7 +4,7 @@ using Xunit;
 public class HebrewOfflineTests
 {
     static readonly HebrewOfflineChecker C = HebrewOfflineChecker.Load(FindData());
-    static string FindData() { var d = new DirectoryInfo(AppContext.BaseDirectory); while (!Directory.Exists(Path.Combine(d!.FullName, "data", "hebrew"))) d = d.Parent; return Path.Combine(d.FullName, "data", "hebrew"); }
+    public static string FindData() { var d = new DirectoryInfo(AppContext.BaseDirectory); while (!Directory.Exists(Path.Combine(d!.FullName, "data", "hebrew"))) d = d.Parent; return Path.Combine(d.FullName, "data", "hebrew"); }
 
     [Theory]
     [InlineData("שלומ", "שלום")] [InlineData("אנחנוו", "אנחנו")] [InlineData("מחשהב", "מחשבה")] [InlineData("תודא", "תודה")]

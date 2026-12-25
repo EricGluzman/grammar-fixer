@@ -39,7 +39,7 @@ static class Test
         var ui = SynchronizationContext.Current!;
         var overlay = new Overlay();
         var local = HebrewOfflineChecker.Load(args[1]);
-        var grammar = new GrammarService(new LanguageToolChecker(() => args[0]), () => _ai ? new Hebrew() : null, () => local);
+        var grammar = new GrammarService(new LanguageToolChecker(() => args[0], new WordLists(Path.Combine(args[1], "..", "words")).For), () => _ai ? new Hebrew() : null, () => local);
         _grammar = grammar;
         var watcher = new Watcher(grammar, new Settings(), m => ui.Post(_ => { _marks = m; overlay.Show(m); }, null), () => Fake<IUIAutomation>(new AutomationFake()));
         var hook = new MouseHook(p => { if (overlay.At(p) is not { Issue.Replacement: not null } m) return false; watcher.RequestFix(m.Id); return true; });
@@ -101,6 +101,9 @@ static class Test
         await Type("הילדה הלך לבית הספר אתמול.");
         Check(await Until(() => Find("הלך") != null), "Hebrew mistake is marked");
         if (Find("הלך") is { } he) { await DoubleClick(he); Check(await Until(() => Text().Contains("הילדה הלכה לבית")), "Hebrew mistake is fixed"); }
+        SetTextW(Edit, 0xC, 0, ""); await Task.Delay(500);
+        await Type("lets tri anoder example. ");
+        Check(await Until(() => Find("tri")?.Issue.Replacement == "try" && Find("anoder")?.Issue.Replacement == "another"), "fixes fit the sentence");
         SetTextW(Edit, 0xC, 0, ""); _ai = false; _grammar.Forget(); await Task.Delay(500);
         await Type("תודא רבה לכולם. ");
         Check(await Until(() => Find("תודא") != null), "Hebrew spelling is marked without AI");

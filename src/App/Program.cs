@@ -30,6 +30,7 @@ sealed class Tray : ApplicationContext
     readonly ToolStripMenuItem _status = new() { Enabled = false }, _pause = new("Pause"), _thisApp = new();
     readonly SynchronizationContext _ui;
     IHebrewModel? _hebrew;      // null when Hebrew is checked without AI
+    readonly WordLists _words = new(Path.Combine(AppContext.BaseDirectory, "engine", "words"));
     readonly Lazy<HebrewOfflineChecker?> _hebrewOffline = new(() =>
     {
         try { return HebrewOfflineChecker.Load(Path.Combine(AppContext.BaseDirectory, "engine", "hebrew")); }
@@ -41,7 +42,7 @@ sealed class Tray : ApplicationContext
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         LoadHebrew();
-        _grammar = new GrammarService(new LanguageToolChecker(() => _engine.Url), () => _hebrew, () => _hebrewOffline.Value);
+        _grammar = new GrammarService(new LanguageToolChecker(() => _engine.Url, _words.For), () => _hebrew, () => _hebrewOffline.Value);
         _watcher = new Watcher(_grammar, _settings, marks => _ui.Post(_ => _overlay.Show(marks), null));
         _mouse = new MouseHook(p =>
         {
