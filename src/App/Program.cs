@@ -29,14 +29,19 @@ sealed class Tray : ApplicationContext
     readonly Icon _picture = DrawIcon();
     readonly ToolStripMenuItem _status = new() { Enabled = false }, _pause = new("Pause"), _thisApp = new();
     readonly SynchronizationContext _ui;
-    IHebrewModel? _hebrew;
+    IHebrewModel? _hebrew;      // null when Hebrew is checked without AI
+    readonly Lazy<HebrewOfflineChecker?> _hebrewOffline = new(() =>
+    {
+        try { return HebrewOfflineChecker.Load(Path.Combine(AppContext.BaseDirectory, "engine", "hebrew")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException) { return null; }
+    });
     SettingsForm? _form;
 
     public Tray()
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         LoadHebrew();
-        _grammar = new GrammarService(new LanguageToolChecker(() => _engine.Url), () => _hebrew);
+        _grammar = new GrammarService(new LanguageToolChecker(() => _engine.Url), () => _hebrew, () => _hebrewOffline.Value);
         _watcher = new Watcher(_grammar, _settings, marks => _ui.Post(_ => _overlay.Show(marks), null));
         _mouse = new MouseHook(p =>
         {
@@ -65,7 +70,7 @@ sealed class Tray : ApplicationContext
         }
     }
 
-    void LoadHebrew() => _hebrew = _settings.GetKey() is { } key ? new ClaudeHebrewModel(key, _settings.HebrewModel) : null;
+    void LoadHebrew() => _hebrew = _settings.UsesHebrewAi && _settings.GetKey() is { } key ? new ClaudeHebrewModel(key, _settings.HebrewModel) : null;
 
     /// The first check in each language is slow, so it is done before the user needs it.
     async Task WarmUp()
@@ -92,8 +97,8 @@ sealed class Tray : ApplicationContext
                 {
                     HebrewStatus.KeyRejected => "Working. Hebrew: the key was not accepted",
                     HebrewStatus.Unavailable => "Working. Hebrew: could not reach Claude",
-                    _ when _hebrew == null => "Working. Hebrew: add a key in Settings",
-                    _ => "Working",
+                    HebrewStatus.NoKey => "Hebrew files are missing: unzip the whole folder again",
+                    _ => _hebrew == null ? "Working. Hebrew without AI" : "Working. Hebrew with AI",
                 },
             };
         string? app = _watcher.LastApp?.ProcessName;
@@ -122,7 +127,7 @@ sealed class Tray : ApplicationContext
     {
         if (_form != null) { _form.Activate(); return; }
         using (_form = new SettingsForm(_settings, _picture))
-            if (_form.ShowDialog() == DialogResult.OK) LoadHebrew();
+            if (_form.ShowDialog() == DialogResult.OK) { LoadHebrew(); _grammar.Forget(); }
         _form = null;
     }
 

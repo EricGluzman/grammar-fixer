@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.25.0" />
+    <PackageReference Include="WeCantSpell.Hunspell" Version="7.0.1" />
   </ItemGroup>
 
 </Project>

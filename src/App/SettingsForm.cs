@@ -9,6 +9,7 @@ sealed class SettingsForm : Form
     const string KeyPage = "https://platform.claude.com/settings/keys";
 
     readonly Settings _settings;
+    readonly RadioButton _withoutAi = new() { Text = "Without AI", AutoSize = true }, _withAi = new() { Text = "With AI", AutoSize = true };
     readonly TextBox _key = new() { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
     readonly ComboBox _model = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     readonly CheckBox _startup = new() { Text = "Start with Windows", AutoSize = true };
@@ -29,7 +30,11 @@ sealed class SettingsForm : Form
         Label Text_(string s, bool bold = false) => new() { Text = s, AutoSize = true, MaximumSize = new Size(430, 0), Font = bold ? new Font(Font, FontStyle.Bold) : Font };
 
         Row(Text_("Hebrew", true));
-        Row(Text_("Hebrew sentences are sent to Claude, an online AI, and need your own key. English, Russian and French are checked on this PC."));
+        Row(_withoutAi);
+        Row(Text_("Checked on this PC, nothing is sent. Finds spelling mistakes and a few common grammar mistakes."));
+        Row(_withAi, 6);
+        Row(Text_("Also finds other grammar mistakes, such as a wrong gender. Hebrew sentences are sent to Claude, an online AI, and you need your own key."));
+        (settings.UsesHebrewAi ? _withAi : _withoutAi).Checked = true;
         var link = new LinkLabel { Text = "Get a key", AutoSize = true };
         link.LinkClicked += (_, _) => Process.Start(new ProcessStartInfo(KeyPage) { UseShellExecute = true });
         Row(link);
@@ -42,6 +47,9 @@ sealed class SettingsForm : Form
         var test = new Button { Text = "Test Hebrew", AutoSize = true };
         test.Click += async (_, _) => await Test(test);
         Row(test); Row(_testResult);
+        void ShowAiChoices() { foreach (Control c in new Control[] { link, _key, _model, test, _testResult }) c.Enabled = _withAi.Checked; }
+        _withAi.CheckedChanged += (_, _) => ShowAiChoices();
+        ShowAiChoices();
 
         Row(Text_("Turned off in these apps", true), 12);
         foreach (string a in settings.OffApps) _off.Items.Add(a);
@@ -57,7 +65,11 @@ sealed class SettingsForm : Form
         var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
         var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
         var save = new Button { Text = "Save", AutoSize = true, DialogResult = DialogResult.OK };
-        save.Click += (_, _) => SaveChoices();
+        save.Click += (_, _) =>
+        {
+            if (_withAi.Checked && string.IsNullOrWhiteSpace(_key.Text)) { _testResult.Text = "Paste a key, or choose \"Without AI\"."; DialogResult = DialogResult.None; }
+            else SaveChoices();
+        };
         buttons.Controls.Add(cancel); buttons.Controls.Add(save);
         Row(buttons, 12);
         AcceptButton = save; CancelButton = cancel;
@@ -87,6 +99,7 @@ sealed class SettingsForm : Form
         lock (_settings)
         {
             _settings.SetKey(_key.Text);
+            _settings.HebrewAi = _withAi.Checked;
             _settings.HebrewModel = Models[_model.SelectedIndex].Id;
             var off = _off.Items.Cast<string>().ToList();
             _settings.OnApps = [.. _settings.OnApps, .. _settings.OffApps.Except(off).Except(_settings.OnApps)];

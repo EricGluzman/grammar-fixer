@@ -26,7 +26,7 @@ marked in place and nothing changes until the user double-clicks a mark, which f
 Rewriting, translation, tone suggestions, games, apps that hide their text from Windows.
 
 ## Failure would be
-Changing text without a double-click; replacing the wrong text; sending non-Hebrew text online;
+Changing text without a double-click; replacing the wrong text; sending non-Hebrew text online; sending anything when AI is off;
 getting in the way of a game.
 
 ## Approaches
@@ -40,3 +40,10 @@ getting in the way of a game.
 - Marks are drawn in a click-through window, so they never take focus.
 - Games: paused for full-screen apps (except browsers and Office) and for programs in game-store folders.
 - Banking in a browser is recognised from the window title.
+
+## Added 2026-12-25: Hebrew without AI (asked for by the user)
+- Settings offer "Without AI" and "With AI" for Hebrew. Without AI nothing is sent online.
+- Without AI covers spelling (Hspell dictionary, fixes ranked by word frequency) and a few listed grammar
+  mistakes: doubled small words, and "אני יעשה" for "אני אעשה". Other Hebrew grammar needs the AI.
+- Unknown words with no likely fix are left unmarked, because they are usually names or slang.
+- Until the user chooses, AI is used only if a key is already saved.

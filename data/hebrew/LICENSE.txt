@@ -1,0 +1,5 @@
+he.dic, he.aff: Hspell 1.4, (C) 2000-2017 Nadav Har'El and Dan Kenigsberg, http://hspell.ivrix.org.il
+  GNU Affero General Public License, version 3: https://www.gnu.org/licenses/agpl-3.0.html
+common.txt: Hebrew word frequencies taken from wordfreq 3.1.1 by Robyn Speer, https://github.com/rspeer/wordfreq
+  Creative Commons Attribution-ShareAlike 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+  Changed: only Hebrew words above a minimum frequency are kept.

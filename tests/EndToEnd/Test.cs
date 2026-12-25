@@ -1,6 +1,6 @@
 // Runs the real watcher, checker, marks, mouse hook and typing against a real Notepad window.
 // Only Windows UI Automation is replaced, by the classic edit-control messages, so this also runs under Wine.
-// Usage: EndToEnd.exe http://127.0.0.1:<engine port>
+// Usage: EndToEnd.exe http://127.0.0.1:<engine port> <folder with the Hebrew word lists>
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -23,6 +23,8 @@ static class Test
     public static nint Edit;
     public static bool ReadOnly, Password;
     static Mark[] _marks = [];
+    static bool _ai = true;
+    static GrammarService _grammar = null!;
     static readonly List<string> Failures = [];
 
     sealed class Hebrew : IHebrewModel { public Task<string?> CorrectAsync(string s, CancellationToken c) => Task.FromResult<string?>(s.Replace("הלך", "הלכה")); }
@@ -36,7 +38,9 @@ static class Test
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         var ui = SynchronizationContext.Current!;
         var overlay = new Overlay();
-        var grammar = new GrammarService(new LanguageToolChecker(() => args[0]), () => new Hebrew());
+        var local = HebrewOfflineChecker.Load(args[1]);
+        var grammar = new GrammarService(new LanguageToolChecker(() => args[0]), () => _ai ? new Hebrew() : null, () => local);
+        _grammar = grammar;
         var watcher = new Watcher(grammar, new Settings(), m => ui.Post(_ => { _marks = m; overlay.Show(m); }, null), () => Fake<IUIAutomation>(new AutomationFake()));
         var hook = new MouseHook(p => { if (overlay.At(p) is not { Issue.Replacement: not null } m) return false; watcher.RequestFix(m.Id); return true; });
         var notepad = Process.Start("notepad.exe");
@@ -97,7 +101,11 @@ static class Test
         await Type("הילדה הלך לבית הספר אתמול.");
         Check(await Until(() => Find("הלך") != null), "Hebrew mistake is marked");
         if (Find("הלך") is { } he) { await DoubleClick(he); Check(await Until(() => Text().Contains("הילדה הלכה לבית")), "Hebrew mistake is fixed"); }
-        await Task.Delay(700); Console.WriteLine("SHOT hebrew"); await Task.Delay(1500);
+        SetTextW(Edit, 0xC, 0, ""); _ai = false; _grammar.Forget(); await Task.Delay(500);
+        await Type("תודא רבה לכולם. ");
+        Check(await Until(() => Find("תודא") != null), "Hebrew spelling is marked without AI");
+        Console.WriteLine("SHOT hebrew"); await Task.Delay(1500);
+        if (Find("תודא") is { } word) { await DoubleClick(word); Check(await Until(() => Text().Contains("תודה רבה לכולם.")), "and fixed"); }
 
         SetTextW(Edit, 0xC, 0, ""); await Task.Delay(500);
         Password = true; await Type("He dont know."); await Task.Delay(2500);

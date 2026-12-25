@@ -6,7 +6,7 @@ namespace GrammarFixer.Core;
 public enum HebrewStatus { Ok, NoKey, KeyRejected, Unavailable }
 
 /// Picks the checker for each sentence and remembers results in memory only.
-public sealed class GrammarService(LanguageToolChecker offline, Func<IHebrewModel?> hebrewModel)
+public sealed class GrammarService(LanguageToolChecker offline, Func<IHebrewModel?> hebrewModel, Func<HebrewOfflineChecker?>? hebrewOffline = null)
 {
     const int MaxSentence = 1500;
     readonly ConcurrentDictionary<string, IReadOnlyList<Issue>> _known = new();
@@ -16,6 +16,9 @@ public sealed class GrammarService(LanguageToolChecker offline, Func<IHebrewMode
     public bool EngineOk { get; private set; } = true;
 
     public bool TryGet(string sentence, out IReadOnlyList<Issue> issues) => _known.TryGetValue(sentence, out issues!);
+
+    /// Drops remembered results, after the way of checking changed.
+    public void Forget() => _known.Clear();
 
     /// Never throws for a checker that is down: it returns no issues and the sentence is tried again later.
     public async Task<IReadOnlyList<Issue>> CheckAsync(string sentence, CancellationToken cancel)
@@ -56,7 +59,13 @@ public sealed class GrammarService(LanguageToolChecker offline, Func<IHebrewMode
 
     async Task<IReadOnlyList<Issue>?> CheckHebrew(string sentence, CancellationToken cancel)
     {
-        if (hebrewModel() is not { } model) { Hebrew = HebrewStatus.NoKey; return null; }
+        if (hebrewModel() is not { } model)
+        {
+            // Without AI: checked on this PC.
+            if (hebrewOffline?.Invoke() is not { } local) { Hebrew = HebrewStatus.NoKey; return null; }
+            Hebrew = HebrewStatus.Ok;
+            return local.Check(sentence);
+        }
         try
         {
             string? corrected = await model.CorrectAsync(sentence, cancel);

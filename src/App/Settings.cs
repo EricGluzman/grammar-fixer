@@ -12,6 +12,8 @@ sealed class Settings
     public List<string> OffApps { get; set; } = [];
     public List<string> OnApps { get; set; } = [];
     public string HebrewModel { get; set; } = ClaudeHebrewModel.DefaultModel;
+    /// Whether Hebrew goes to the online AI. Not chosen yet: only when there is a key.
+    public bool? HebrewAi { get; set; }
     public string? ProtectedKey { get; set; }
     public bool FirstRunDone { get; set; }
 
@@ -40,6 +42,8 @@ sealed class Settings
 
     public void SetKey(string? key) => ProtectedKey = string.IsNullOrWhiteSpace(key) ? null
         : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(key.Trim()), null, DataProtectionScope.CurrentUser));
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool UsesHebrewAi => ProtectedKey != null && (HebrewAi ?? true);
 
     public static bool StartsWithWindows
     {
