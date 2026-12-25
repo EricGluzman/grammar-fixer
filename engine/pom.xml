@@ -1,0 +1,15 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>local</groupId><artifactId>engine</artifactId><version>1</version><packaging>pom</packaging>
+  <dependencies>
+    <dependency><groupId>org.languagetool</groupId><artifactId>languagetool-server</artifactId><version>6.8</version>
+      <exclusions><exclusion><groupId>org.languagetool</groupId><artifactId>language-all</artifactId></exclusion></exclusions></dependency>
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-en</artifactId><version>6.8</version></dependency>
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-fr</artifactId><version>6.8</version></dependency>
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-ru</artifactId><version>6.8</version></dependency>
+    <!-- Not offered to the user: the engine's start-up code fails without these three. -->
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-es</artifactId><version>6.8</version></dependency>
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-ca</artifactId><version>6.8</version></dependency>
+    <dependency><groupId>org.languagetool</groupId><artifactId>language-pt</artifactId><version>6.8</version></dependency>
+  </dependencies>
+</project>

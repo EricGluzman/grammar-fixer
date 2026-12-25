@@ -1,0 +1,42 @@
+# Grammar Fixer: design (approved 2026-12-25)
+
+## Intent
+Type in almost any Windows app in English, Russian, Hebrew or French; grammar mistakes are
+marked in place and nothing changes until the user double-clicks a mark, which fixes that mistake.
+
+## Decided by the user
+- Languages: English, Russian, Hebrew, French.
+- Mark only (underline + light highlight); double-click on the mark applies the fix.
+- English, Russian and French are checked on the PC. Only Hebrew is checked with online AI.
+- No checking while playing games.
+- Everything else as proposed in the conversation (below).
+
+## Behaviour
+- Runs from an icon near the clock; starts with Windows; can be paused or turned off per app.
+- About a second after typing stops, the sentences the user changed are checked. Language is
+  detected per sentence. Text that was already there (opened documents) is not checked.
+- Red underline and light highlight, including right-to-left. Hover shows the suggested fix.
+- Double-click on a mark replaces only that part, as typed input, so Ctrl+Z works where the app
+  supports it. Double-click elsewhere is untouched.
+- Grammar, spelling and punctuation only. Never style or wording.
+- Never reads password fields. Password managers and banking are off by default. No text is saved
+  to disk. Only Hebrew sentences ever leave the PC.
+
+## Non-goals
+Rewriting, translation, tone suggestions, games, apps that hide their text from Windows.
+
+## Failure would be
+Changing text without a double-click; replacing the wrong text; sending non-Hebrew text online;
+getting in the way of a game.
+
+## Approaches
+1. Everything online: best quality, all text leaves the PC. Rejected by the user.
+2. Everything on the PC: private, but no good free Hebrew grammar checker. Rejected.
+3. **Picked:** LanguageTool bundled and run locally for English/Russian/French, Claude for Hebrew
+   with the user's own key.
+
+## Builder's calls
+- C# / .NET, Windows Forms. Text is read through Windows UI Automation (the screen-reader interface).
+- Marks are drawn in a click-through window, so they never take focus.
+- Games: paused for full-screen apps (except browsers and Office) and for programs in game-store folders.
+- Banking in a browser is recognised from the window title.
