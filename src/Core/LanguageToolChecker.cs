@@ -24,10 +24,13 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl, Func<La
     const double SameLanguage = -5.0;
     sealed record Found(Issue Issue, List<string> Options, bool Spelling);
 
-    public async Task<List<Issue>> CheckAsync(string text, Language language, CancellationToken cancel) => await TryAsync(text, language, cancel) ?? [];
+    public async Task<List<Issue>> CheckAsync(string text, Language language, CancellationToken cancel) => (await TryAsync(text, language, cancel))?.Issues ?? [];
+
+    /// <param name="Believable">How much the corrected text looks like this language; see SentenceSpeller.Fix.</param>
+    public sealed record Judged(List<Issue> Issues, double Believable);
 
     /// Null when the text is not in this language.
-    public async Task<List<Issue>?> TryAsync(string text, Language language, CancellationToken cancel)
+    public async Task<Judged?> TryAsync(string text, Language language, CancellationToken cancel)
     {
         var found = await FindAsync(text, language, cancel);
         // When a grammar rule offers several fixes, try them and keep the one that leaves the fewest mistakes.
@@ -49,10 +52,10 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl, Func<La
 
     /// The engine knows which words do not exist but guesses fixes from the letters alone.
     /// The sentence speller chooses the fixes, and also finds wrong words that do exist ("to tri").
-    List<Issue>? AddSpelling(string text, Language language, List<Issue> grammar, List<Found> unknown)
+    Judged? AddSpelling(string text, Language language, List<Issue> grammar, List<Found> unknown)
     {
         var words = AnyWord().Matches(text);
-        if (speller?.Invoke(language) is not { } s) return words.Count >= 4 && unknown.Count * 2 >= words.Count ? null : [.. grammar.Concat(unknown.Select(u => u.Issue)).OrderBy(i => i.Start)];
+        if (speller?.Invoke(language) is not { } s) return words.Count >= 4 && unknown.Count * 2 >= words.Count ? null : new([.. grammar.Concat(unknown.Select(u => u.Issue)).OrderBy(i => i.Start)], 0);
 
         var issues = new List<Issue>(grammar);
         void Add(Issue i) { if (!issues.Any(o => o.Start < i.Start + i.Length && i.Start < o.Start + o.Length)) issues.Add(i); }
@@ -91,7 +94,7 @@ public sealed partial class LanguageToolChecker(Func<string?> engineUrl, Func<La
             else if (rejected.TryGetValue(i, out var hit) && s.Frequency(lower[i]!) < -6)
                 Add(new Issue(words[i].Index, word.Length, word, null, hit.Issue.Message));                   // unknown, and no believable fix
         }
-        return [.. issues.OrderBy(i => i.Start)];
+        return new([.. issues.OrderBy(i => i.Start)], believable);
     }
 
     static string LikeOriginal(string fix, string original) => char.IsUpper(original[0]) ? char.ToUpperInvariant(fix[0]) + fix[1..] : fix;

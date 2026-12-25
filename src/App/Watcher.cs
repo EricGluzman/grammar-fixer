@@ -13,7 +13,7 @@ sealed class Watcher : IDisposable
     const int ValuePatternId = 10002, TextPatternId = 10014, EditControl = 50004, DocumentControl = 50030, IsReadOnlyAttribute = 40015;
     const TextPatternRangeEndpoint StartPoint = TextPatternRangeEndpoint.TextPatternRangeEndpoint_Start, EndPoint = TextPatternRangeEndpoint.TextPatternRangeEndpoint_End;
 
-    sealed record Located(int Id, Issue Issue, IUIAutomationTextRange Range);
+    sealed record Located(int Id, Sentence Sentence, Issue Issue, IUIAutomationTextRange Range);
 
     /// What is remembered about one text box while the program runs.
     sealed class Box
@@ -71,7 +71,7 @@ sealed class Watcher : IDisposable
         {
             clock.Restart();
             // Other programs can close, hang or answer nonsense at any moment. Then there is simply nothing to mark.
-            try { Tick(); }
+            try { Tick(clock); }
             catch (Exception e) { Debug.WriteLine(e); Clear(); }
             // A slow program is asked less often, so that it is never held up.
             _wake.WaitOne((int)Math.Clamp(clock.ElapsedMilliseconds * 3, 120, 2000));
@@ -80,7 +80,7 @@ sealed class Watcher : IDisposable
 
     void Clear() { _box = null; _currentKey = ""; _publish([]); }
 
-    void Tick()
+    void Tick(Stopwatch clock)
     {
         var app = ForegroundApp.Get(out nint window);
         if (app == null) { Clear(); return; }
@@ -89,7 +89,12 @@ sealed class Watcher : IDisposable
         if (!IsShell(app.ProcessName)) (LastApp, Off) = (app, off);
         if (Paused || off != OffReason.None) { _fixes.Clear(); Clear(); return; }
 
-        if (_fixes.TryDequeue(out int id) && _box is { } b && window == _window && b.Marks.Find(m => m.Id == id) is { } mark) Fix(b, mark);
+        bool justFixed = false;
+        if (_fixes.TryDequeue(out int id) && _box is { } b && window == _window && b.Marks.Find(m => m.Id == id) is { } mark)
+        {
+            justFixed = Fix(b, mark);
+            clock.Restart();        // waiting for the fix to be typed does not mean that the program is slow
+        }
         _window = window;
 
         if (FindTextBox() is not var (element, pattern)) { Clear(); return; }
@@ -118,7 +123,8 @@ sealed class Watcher : IDisposable
         if (changed)
         {
             box.Touched = box.Tracker.Update(text, whole);
-            (box.Text, box.ChangedAt) = (text, Environment.TickCount64);
+            // After a fix nobody is in the middle of typing: check again at once.
+            (box.Text, box.ChangedAt) = (text, Environment.TickCount64 - (justFixed ? IdleMilliseconds : 0));
         }
         if (Environment.TickCount64 - box.ChangedAt >= IdleMilliseconds) AskForChecks(box.Touched);
         if (changed || box.KnownResults != _results)
@@ -173,7 +179,7 @@ sealed class Watcher : IDisposable
         int started = 0;
         foreach (var s in sentences)
         {
-            if (_grammar.TryGet(s.Text, out _) || (_asked.TryGetValue(s.Text, out long at) && now - at < RetryMilliseconds)) continue;
+            if (_grammar.IsChecked(s.Text) || (_asked.TryGetValue(s.Text, out long at) && now - at < RetryMilliseconds)) continue;
             if (++started > 4) break;
             if (_asked.Count > 2000) _asked.Clear();
             _asked[s.Text] = now;
@@ -195,7 +201,12 @@ sealed class Watcher : IDisposable
             foreach (var issue in issues)
             {
                 if (marks.Count >= MaxMarks) return marks;
-                if (RangeFinder.Find(box.Region!, box.Text!, s.Start + issue.Start, issue.Original) is { } range) marks.Add(new Located(++_nextId, issue, range));
+                if (RangeFinder.Find(box.Region!, box.Text!, s.Start + issue.Start, issue.Original) is { } range) 
+                {
+                    // The same mistake in the same place keeps its number, so a double-click still finds it.
+                    var same = box.Marks.Find(m => m.Sentence.Start + m.Issue.Start == s.Start + issue.Start && m.Issue.Original == issue.Original && m.Issue.Replacement == issue.Replacement);
+                    marks.Add(new Located(same?.Id ?? ++_nextId, s, issue, range));
+                }
             }
         }
         return marks;
@@ -223,21 +234,26 @@ sealed class Watcher : IDisposable
     }
 
     /// Replaces the mistake by selecting it and typing the fix, so that Ctrl+Z works as after normal typing.
-    void Fix(Box box, Located mark)
+    /// <returns>Whether the text was changed.</returns>
+    bool Fix(Box box, Located mark)
     {
-        if (mark.Issue.Replacement is not { } replacement || box.Region is not { } region) return;
+        if (mark.Issue.Replacement is not { } replacement || box.Region is not { } region) return false;
         // Only if the text is still exactly what was checked.
-        if (RangeFinder.LineEnds(region.GetText(WholeTextLimit) ?? "") != RangeFinder.LineEnds(box.Text ?? "") || mark.Range.GetText(mark.Issue.Length + 4) != mark.Issue.Original) return;
+        if (RangeFinder.LineEnds(region.GetText(WholeTextLimit) ?? "") != RangeFinder.LineEnds(box.Text ?? "") || mark.Range.GetText(mark.Issue.Length + 4) != mark.Issue.Original) return false;
         mark.Range.Select();
         for (int i = 0; ; i++)
         {
             Thread.Sleep(25);
-            if (Native.GetForegroundWindow() != _window) return;
+            if (Native.GetForegroundWindow() != _window) return false;
             if (SelectedText() == mark.Issue.Original && !ModifierHeld()) break;
-            if (i == 20) return;
+            if (i == 20) return false;
         }
+        _grammar.Fixing(mark.Sentence.Text, mark.Issue);
         TypeText(replacement);
-        Thread.Sleep(60);
+        // The mistake is selected until the program has taken in the first typed letter; the rest follows at once.
+        for (int i = 0; i < 25 && SelectedText() == mark.Issue.Original; i++) Thread.Sleep(20);
+        Thread.Sleep(40);
+        return true;
     }
 
     string? SelectedText()

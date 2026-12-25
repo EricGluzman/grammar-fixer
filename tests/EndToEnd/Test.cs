@@ -104,6 +104,26 @@ static class Test
         SetTextW(Edit, 0xC, 0, ""); await Task.Delay(500);
         await Type("lets tri anoder example. ");
         Check(await Until(() => Find("tri")?.Issue.Replacement == "try" && Find("anoder")?.Issue.Replacement == "another"), "fixes fit the sentence");
+        // After one fix the other marks stay, and can be fixed right away.
+        if (Find("tri") is { } tri)
+        {
+            await DoubleClick(tri);
+            await Until(() => Text().Contains("try anoder"));
+            int gap = 0; var clock = Stopwatch.StartNew(); long last = 0;
+            while (clock.ElapsedMilliseconds < 2500) { await Task.Delay(10); long now = clock.ElapsedMilliseconds; if (Find("anoder") == null) gap += (int)(now - last); last = now; }
+            Console.WriteLine($"       other marks were gone for {gap} ms");
+            Check(gap < 150, "the other marks stay after a fix");
+            if (Find("anoder") is { } next) { await DoubleClick(next); Check(await Until(() => Text().Contains("try another example")), "and the next one can be fixed"); }
+        }
+        SetTextW(Edit, 0xC, 0, ""); await Task.Delay(500);
+        await Type("I realy tink we shoud go tomorow. ");
+        string[] wrong = ["realy", "tink", "shoud", "tomorow"];
+        Check(await Until(() => wrong.All(w => Find(w) != null)), "four mistakes are marked");
+        var quick = Stopwatch.StartNew();
+        foreach (string w in wrong)
+            if (Find(w) is { } m) { await DoubleClick(m); await Until(() => !Text().Contains(w + (w == "tomorow" ? "." : " ")), 1500); await Task.Delay(120); }
+        Console.WriteLine($"       four fixes took {quick.ElapsedMilliseconds} ms");
+        Check(Text().Contains("I really think we should go tomorrow."), "four fixes in a row work without waiting");
         SetTextW(Edit, 0xC, 0, ""); _ai = false; _grammar.Forget(); await Task.Delay(500);
         await Type("תודא רבה לכולם. ");
         Check(await Until(() => Find("תודא") != null), "Hebrew spelling is marked without AI");

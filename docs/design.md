@@ -55,3 +55,9 @@ getting in the way of a game.
   from word frequency, how likely the slip is and, in English, which words usually stand side by side.
 - In English it also marks real words that do not fit ("to tri"), and u, r, pls, plz, thx.
 - A sentence counts as foreign only if it stays unbelievable after correction.
+
+## Added 2026-12-25: no wait after a fix (reported by the user)
+- After a fix the other marks in the sentence stay, moved to their new places, and the sentence is checked
+  again at once instead of after the usual typing pause.
+- A short sentence without telling words is read as English or French by how believable it looks in each,
+  and that choice is kept through fixes.

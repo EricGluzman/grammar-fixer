@@ -39,4 +39,25 @@ public class SpellingTests
     [InlineData("Domani andiamo tutti insieme al mare con gli amici.")]
     [InlineData("Ik heb gisteren een heel goede film gezien met mijn vrienden.")]
     public async Task Good_or_foreign_text_gets_no_marks(string text) => Assert.Empty(await Service.CheckAsync(text, default));
+
+    [Theory]
+    [InlineData("lets tri another example.", "try another example.")]
+    [InlineData("sounds grate", "ounds grate")]
+    [InlineData("joyeu anniversaire", "joyeux anniversaire")]
+    [InlineData("magnifique", "agnifique")]
+    public async Task Short_sentences_are_read_in_the_right_language(string text, string expected) => Assert.Contains(expected, await Fix(text));
+
+    [Fact] public async Task After_a_fix_the_other_mistakes_stay_known_until_the_next_check()
+    {
+        const string before = "I realy tink we shoud go tomorow.", after = "I realy think we shoud go tomorow.";
+        var g = new GrammarService(new LanguageToolChecker(() => Url, Lists.For), () => null);
+        var issues = await g.CheckAsync(before, default);
+        g.Fixing(before, issues.Single(i => i.Original == "tink"));
+        Assert.True(g.TryGet(after, out var left));
+        Assert.Equal(["realy", "shoud", "tomorow"], left.Select(i => i.Original));
+        Assert.All(left, i => Assert.Equal(i.Original, after.Substring(i.Start, i.Length)));
+        Assert.False(g.IsChecked(after));
+        await g.CheckAsync(after, default);
+        Assert.True(g.IsChecked(after));
+    }
 }
